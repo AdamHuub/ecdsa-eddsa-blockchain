@@ -1,17 +1,17 @@
-import json
 
+import json
+from crypto.base import SignatureScheme
 
 
 class Transaction:
-
     def __init__(
         self,
-        sender,
-        recipient,
-        amount,
-        account_nonce,
-        timestamp,
-        scheme_type
+        sender: bytes,
+        recipient: str,
+        amount: float,
+        account_nonce: int,
+        timestamp: float,
+        scheme_type: str
     ):
         self.sender = sender
         self.recipient = recipient
@@ -21,48 +21,85 @@ class Transaction:
         self.scheme_type = scheme_type
         self.signature = None
 
-    
-    def to_bytes(self):
-     data = {
-        "sender": self.sender,
-        "recipient": self.recipient,
-        "amount": self.amount,
-        "account_nonce": self.account_nonce,
-        "timestamp": self.timestamp,
-        "scheme_type": self.scheme_type
-    }
-
-     return json.dumps(
-        data,
-        sort_keys=True,
-        separators=(",", ":")
-     ).encode("utf-8")
-
-
-    def is_valid(self):
-
-        if not self.sender or not self.recipient:
+    def is_valid(self) -> bool:
+        if not isinstance(self.sender, bytes) or not self.sender:
             return False
 
-        if self.amount <= 0:
+        if not isinstance(self.recipient, str) or not self.recipient:
             return False
 
-        if self.account_nonce < 0:
+        if (
+            isinstance(self.amount, bool)
+            or not isinstance(self.amount, (int, float))
+            or self.amount <= 0
+        ):
             return False
 
-        if self.scheme_type not in ["ECDSA", "EdDSA"]:
+        if (
+            isinstance(self.account_nonce, bool)
+            or not isinstance(self.account_nonce, int)
+            or self.account_nonce < 0
+        ):
+            return False
+
+        if (
+            isinstance(self.timestamp, bool)
+            or not isinstance(self.timestamp, (int, float))
+            or self.timestamp < 0
+        ):
+            return False
+
+        if self.scheme_type not in ("ECDSA", "EdDSA"):
             return False
 
         return True
 
-   
+    def to_bytes(self) -> bytes:
+        data = {
+            "sender": self.sender.hex(),
+            "recipient": self.recipient,
+            "amount": self.amount,
+            "account_nonce": self.account_nonce,
+            "timestamp": self.timestamp,
+            "scheme_type": self.scheme_type
+        }
 
-    # Sign transaction using ECDSA or EdDSA
-    def sign(self, private_key, scheme):
+        return json.dumps(
+            data,
+            sort_keys=True,
+            separators=(",", ":")
+        ).encode("utf-8")
+
+    def sign(
+        self,
+        private_key: bytes,
+        scheme: SignatureScheme
+    ) -> None:
 
         if not self.is_valid():
             raise ValueError("Invalid transaction")
 
-        message = self.to_bytes()
+        if scheme.name != self.scheme_type:
+            raise ValueError("Signature scheme mismatch")
 
+        if self.signature is not None:
+            raise ValueError("Transaction is already signed")
+
+        message = self.to_bytes()
         self.signature = scheme.sign(private_key, message)
+
+    def verify(self, scheme: SignatureScheme) -> bool:
+        if not self.is_valid():
+            return False
+
+        if self.signature is None:
+            return False
+
+        if scheme.name != self.scheme_type:
+            return False
+
+        return scheme.verify(
+            self.sender,
+            self.to_bytes(),
+            self.signature
+        )
