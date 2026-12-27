@@ -29,21 +29,11 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from attacks._compat import (
-    ECDSAScheme,
-    EdDSAScheme,
-    G,
-    IDENTITY,
-    IS_FALLBACK_ECDSA,
-    N,
-    Transaction,
-    bits2int,
-    derive_ecdsa_public_key,
-    ecdsa_sign,
-    ecdsa_verify,
-    point_add,
-    scalar_mult,
-)
+from attacks.helpers import ecdsa_sign_custom, ecdsa_verify_low_s
+from blockchain.transaction import Transaction
+from crypto.ecdsa import ECDSAScheme, bits2int
+from crypto.eddsa import EdDSAScheme
+from crypto.secp256k1_curve import G, IDENTITY, N, point_add, scalar_mult
 
 
 def _lcg_next(state: int) -> int:
@@ -151,6 +141,7 @@ def recover_from_weak_prng_nonce(
     z = bits2int(hashlib.sha256(message).digest(), N.bit_length())
 
     state = lcg_seed
+    ecdsa = ECDSAScheme()
     for step in range(1, max_steps + 1):
         state = _lcg_next(state)
         k = (state % (N - 1)) + 1
@@ -158,7 +149,7 @@ def recover_from_weak_prng_nonce(
         if pt is not IDENTITY and (pt[0] % N) == r:
             d = ((s * k - z) * pow(r, -1, N)) % N
             # Double-check that d*G equals the victim's actual compressed public key.
-            if 1 <= d < N and derive_ecdsa_public_key(d.to_bytes(32, "big")) == public_key:
+            if 1 <= d < N and ecdsa.derive_public_key(d.to_bytes(32, "big")) == public_key:
                 return k, d, step
 
     raise RuntimeError("Failed to recover weak PRNG nonce within max_steps")
@@ -184,12 +175,12 @@ def run_nonce_reuse_attack(verbose: bool = True) -> Dict[str, Any]:
     tx2 = Transaction(victim_pub, "Charlie", 25.0, 1, ts + 1.0, "ECDSA")
 
     # Phase 2 — Vulnerability: buggy wallet signs BOTH transactions with the same k.
-    tx1.signature = ecdsa_sign(ecdsa, victim_priv, tx1.to_bytes(), k=reused_k)
-    tx2.signature = ecdsa_sign(ecdsa, victim_priv, tx2.to_bytes(), k=reused_k)
+    tx1.signature = ecdsa_sign_custom(victim_priv, tx1.to_bytes(), k=reused_k)
+    tx2.signature = ecdsa_sign_custom(victim_priv, tx2.to_bytes(), k=reused_k)
 
     # Both signatures are completely valid on their own.
-    assert ecdsa_verify(ecdsa, victim_pub, tx1.to_bytes(), tx1.signature)
-    assert ecdsa_verify(ecdsa, victim_pub, tx2.to_bytes(), tx2.signature)
+    assert ecdsa_verify_low_s(victim_pub, tx1.to_bytes(), tx1.signature)
+    assert ecdsa_verify_low_s(victim_pub, tx2.to_bytes(), tx2.signature)
 
     # Phase 3 — Recovery: attacker sees r1 == r2 on-chain and solves for (k, d).
     r1 = tx1.signature[:32].hex()
@@ -202,13 +193,13 @@ def run_nonce_reuse_attack(verbose: bool = True) -> Dict[str, Any]:
 
     # Phase 4 — Forgery: attacker uses stolen d to authorize a fake payment to Eve.
     forged_tx = Transaction(victim_pub, "Eve (Attacker)", 9999.0, 2, ts + 2.0, "ECDSA")
-    forged_tx.signature = ecdsa_sign(ecdsa, recovered_priv, forged_tx.to_bytes())
-    forged_valid = ecdsa_verify(ecdsa, victim_pub, forged_tx.to_bytes(), forged_tx.signature)
+    forged_tx.signature = ecdsa_sign_custom(recovered_priv, forged_tx.to_bytes())
+    forged_valid = ecdsa_verify_low_s(victim_pub, forged_tx.to_bytes(), forged_tx.signature)
 
     # Phase 5 — Countermeasures: deterministic nonces eliminate reuse automatically.
-    # ECDSA fix: RFC 6979 (k=None triggers HMAC-SHA256 derivation).
-    rfc6979_sig1 = ecdsa_sign(ecdsa, victim_priv, tx1.to_bytes(), k=None)
-    rfc6979_sig2 = ecdsa_sign(ecdsa, victim_priv, tx2.to_bytes(), k=None)
+    # ECDSA fix: RFC 6979 (k=None triggers HMAC-SHA256 derivation via Akram's ECDSAScheme).
+    rfc6979_sig1 = ecdsa_sign_custom(victim_priv, tx1.to_bytes(), k=None)
+    rfc6979_sig2 = ecdsa_sign_custom(victim_priv, tx2.to_bytes(), k=None)
     rfc6979_distinct_r = rfc6979_sig1[:32] != rfc6979_sig2[:32]
 
     # EdDSA built-in fix: RFC 8032 always derives r via SHA-512(prefix || message).
@@ -218,9 +209,8 @@ def run_nonce_reuse_attack(verbose: bool = True) -> Dict[str, Any]:
     eddsa_distinct_r = ed_sig1[:32] != ed_sig2[:32]
 
     if verbose:
-        backend = "fallback secp256k1" if IS_FALLBACK_ECDSA else "crypto.ecdsa"
         print("=" * 72)
-        print(f"ATTACK 1A — ECDSA NONCE REUSE KEY RECOVERY ({backend})")
+        print("ATTACK 1A — ECDSA NONCE REUSE KEY RECOVERY (crypto.ecdsa)")
         print("=" * 72)
         print(f"Victim pubkey (33B) : {victim_pub.hex()[:32]}...")
         print(f"Victim privkey (d)  : {victim_priv.hex()[:32]}...")
@@ -262,7 +252,7 @@ def run_biased_nonce_attack(verbose: bool = True) -> Dict[str, Any]:
     biased_k = known_prefix + true_offset
 
     tx_biased = Transaction(victim_pub, "Bob", 55.0, 0, ts, "ECDSA")
-    tx_biased.signature = ecdsa_sign(ecdsa, victim_priv, tx_biased.to_bytes(), k=biased_k)
+    tx_biased.signature = ecdsa_sign_custom(victim_priv, tx_biased.to_bytes(), k=biased_k)
 
     t0 = time.perf_counter()
     rec_k_b, rec_d_b = recover_from_biased_nonce(
@@ -282,7 +272,7 @@ def run_biased_nonce_attack(verbose: bool = True) -> Dict[str, Any]:
         weak_k = (state % (N - 1)) + 1
 
     tx_weak = Transaction(victim_pub, "Charlie", 15.0, 1, ts + 1.0, "ECDSA")
-    tx_weak.signature = ecdsa_sign(ecdsa, victim_priv, tx_weak.to_bytes(), k=weak_k)
+    tx_weak.signature = ecdsa_sign_custom(victim_priv, tx_weak.to_bytes(), k=weak_k)
 
     t1 = time.perf_counter()
     rec_k_w, rec_d_w, found_step = recover_from_weak_prng_nonce(

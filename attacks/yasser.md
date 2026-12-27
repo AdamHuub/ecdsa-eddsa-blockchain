@@ -24,11 +24,11 @@
 | PDF Stage / Deliverable | Official Requirement | Current Status (Verified) | What Remains |
 | :--- | :--- | :--- | :--- |
 | **a. Étude théorique** | $\mathbb{F}_p$, secp256k1 & Ed25519, group law, ECDLP (Pollard's $\rho$, BSGS), hashes/Merkle, cofactor, malleability, correctness proofs | **~30–40%** — Adlane's [`report/adlane_ed25519_report.md`](../report/adlane_ed25519_report.md) (239 lines) + [`report/adlane_ed25519_diagrams.md`](../report/adlane_ed25519_diagrams.md) cover Ed25519, proof, cofactor, and ECDLP | Akram's $\mathbb{F}_p$/secp256k1/ECDSA proof, Adem's blockchain/Merkle/PoW theory & methodology, Yasser's security analysis & comparison, and merging all sections into one **20–30 page** report |
-| **b. Couche cryptographique** | Modular math, curve ops, from-scratch ECDSA & EdDSA, comparison vs. reference library | **EdDSA: Done on `main`**<br>**ECDSA: Partial on `origin/akram`** (not merged) | **Adlane:** Done (`crypto/ed25519_curve.py`, `crypto/eddsa.py`, `tests/test_rfc8032.py`).<br>**Akram:** Merge `origin/akram`, fix `scalar_mult` negation bug, add custom `k` & `enforce_low_s`, add official RFC 6979 vectors + reference library cross-check |
-| **c. Implémentation de la blockchain** | Transaction (`sender` = pubkey, `recipient`, `amount`, `account_nonce`, `timestamp`, `scheme_type`, `signature`), blocks, hashing, chaining, Merkle root, simple PoW, full chain validation, dual-scheme routing | **Core data structures on `main`** (`blockchain/transaction.py`, `merkle.py`, `block.py`, `chain.py`); `adem`/`list` branches are outdated | Fix bare imports in `block.py`/`chain.py`, wire real dual-scheme `tx.verify()` routing into `add_block()` & `validate_chain()`, add per-sender `account_nonce` tracking (and optional balances), add `tests/test_blockchain.py` |
-| **d. Analyse de sécurité (Yasser)** | ECDSA nonce reuse/bias key recovery, $(r, s)$ malleability + `low-s`, replay attack + account nonce, EdDSA resistance (nonces + side-channels) | **Done on branch `yasser`** (uses `attacks/_compat.py` adapter until Akram/Adem merge) | Swap out temporary `attacks/_compat.py` shims once Akram & Adem merge |
+| **b. Couche cryptographique** | Modular math, curve ops, from-scratch ECDSA & EdDSA, comparison vs. reference library | **Both merged on `yasser` (via `origin/main`)** | **Adlane:** Done (`crypto/ed25519_curve.py`, `crypto/eddsa.py`, `tests/test_rfc8032.py`).<br>**Akram:** Core ECDSA + RFC 6979 vector + reference cross-check done (`crypto/ecdsa.py`, `crypto/secp256k1_curve.py`, `tests/test_rfc6979.py`). Remaining minor fixes: `scalar_mult` negation bug, optional `k=` & `enforce_low_s=` kwargs. |
+| **c. Implémentation de la blockchain** | Transaction (`sender` = pubkey, `recipient`, `amount`, `account_nonce`, `timestamp`, `scheme_type`, `signature`), blocks, hashing, chaining, Merkle root, simple PoW, full chain validation, dual-scheme routing | **Core data structures on `main` & `yasser`** (`blockchain/transaction.py`, `merkle.py`, `block.py`, `chain.py`); `adem`/`list` branches are outdated | Fix bare imports in `block.py`/`chain.py`, wire real dual-scheme `tx.verify()` routing into `add_block()` & `validate_chain()`, add per-sender `account_nonce` tracking (and optional balances), add `tests/test_blockchain.py` |
+| **d. Analyse de sécurité (Yasser)** | ECDSA nonce reuse/bias key recovery, $(r, s)$ malleability + `low-s`, replay attack + account nonce, EdDSA resistance (nonces + side-channels) | **Done on branch `yasser`** (runs directly on Akram's `crypto/ecdsa.py`, Adlane's `crypto/eddsa.py`, and Adem's `blockchain/*` via slim `attacks/helpers.py`) | Remove slim `attacks/helpers.py` once Akram adds `k=`/`enforce_low_s=` kwargs and Adem finishes `blockchain/chain.py` |
 | **e. Évaluation expérimentale** | Keygen/sign/verify timings, key & signature sizes, block validation throughput | **~20%** — Adlane's Ed25519 timing in `tests/test_rfc8032.py` + quick preview in `main.py` | Create `benchmarks/run_benchmarks.py` (`benchmarks/` only has `.gitkeep`): ECDSA vs. EdDSA, from-scratch vs. reference, sizes, throughput for 50 / 100 / 500 tx blocks, tables + charts + report section |
-| **5. Livrables — Code & Tests** | Commented source code, GitHub repo, RFC 6979 & RFC 8032 unit tests | **RFC 8032 & Phase D tests done; RFC 6979 incomplete** | Complete `tests/test_rfc6979.py`, add `tests/test_blockchain.py`, ensure clean `main` after merges |
+| **5. Livrables — Code & Tests** | Commented source code, GitHub repo, RFC 6979 & RFC 8032 unit tests | **RFC 6979, RFC 8032 & Phase D tests all passing on `yasser`** | Add `tests/test_blockchain.py` and merge `yasser` back into `main` when ready |
 | **5. Livrables — Rapport** | 20–30 page report (theory, design, results, critical analysis) | **2 of 4 member drafts ready** (Adlane & Yasser) | Complete Akram and Adem sections (~6–7 pages each), assemble final 20–30 page document |
 | **5. Livrables — Démo orale** | 15–20 minute live oral demonstration | **CLI ready on branch `yasser`** (`python main.py` / `--demo-all`) | Rehearse end-to-end flow once Akram & Adem merge |
 
@@ -46,11 +46,12 @@
 - [x] `report/adlane_ed25519_report.md` and `report/adlane_ed25519_diagrams.md` — Theoretical draft complete (even though the Layer 5 checkboxes in `crypto/adlane.md` were never ticked off).
 - [ ] *(Optional cleanup)* Remove scratch checklist `crypto/adlane.md` (or tick off its Layer 5 checkboxes) before final submission.
 
-### Akram — secp256k1 / ECDSA (`origin/akram` at `c87b5b4` — NOT merged into `main`)
+### Akram — secp256k1 / ECDSA (`origin/akram` at `ef4cff8` — merged into `origin/main` & `yasser`!)
 
-> **Blocks final integration of:** Attack 1 (`ecdsa_nonce_reuse.py`) and Attack 2 (`ecdsa_malleability.py`).
+> **Integration status:** Merged cleanly into `yasser` (via `origin/main`). `attacks/_compat.py` fallback has been **deleted** — Attacks 1 & 2 now run directly on Akram's `crypto/ecdsa.py` and `crypto/secp256k1_curve.py`.
 
-- [ ] **Merge `origin/akram` into `main`** (`crypto/secp256k1_curve.py`, `crypto/ecdsa.py`, `tests/test_rfc6979.py`).
+- [x] **Merge `origin/akram` into `main` / `yasser`** (`crypto/secp256k1_curve.py`, `crypto/ecdsa.py`, `tests/test_rfc6979.py`, `requirements.txt`).
+- [x] **Complete `tests/test_rfc6979.py`** (official RFC 6979 vector `"Satoshi Nakamoto"`, negative tests, and optional `ecdsa` / `cryptography` cross-checks).
 - [ ] **Fix negative-scalar bug in `crypto/secp256k1_curve.py` (`scalar_mult`)**: For Weierstrass curves ($y^2 = x^3 + 7$), the inverse of $(x, y)$ is $(x, -y \bmod p)$. Currently `scalar_mult` wrongly negates `x`:
   ```python
   # Current (wrong):
@@ -58,16 +59,7 @@
   # Fix:
   point = (point[0] % P, -point[1] % P) if point is not IDENTITY else IDENTITY
   ```
-- [ ] **Add optional custom nonce parameter to `ECDSAScheme.sign()`** (or expose a `sign_with_nonce` helper) so Attack 1 can force nonce reuse and biased/weak-PRNG nonces:
-  ```python
-  def sign(self, private_key: bytes, message: bytes, k: int | None = None) -> bytes:
-  ```
-  *(Default `k=None` keeps RFC 6979 deterministic signing; providing `k` uses it directly after validating `1 <= k < N`.)*
-- [ ] **Add `enforce_low_s: bool = False` option to `ECDSAScheme.verify()`** (and optionally `sign()`), rejecting `s > N // 2` when `True`, so Attack 2 can toggle the BIP 62/146 `low-s` countermeasure live.
-- [ ] **Complete `tests/test_rfc6979.py`**:
-  - Move `sys.path.insert(0, ROOT_DIR)` **above** `import crypto.*` (currently runs after the imports, so running `python tests/test_rfc6979.py` directly can fail with `ModuleNotFoundError`).
-  - Add **official RFC 6979 test vectors** (currently only checks determinism against itself).
-  - Add **reference library cross-checks** (e.g., `ecdsa` / `cryptography`) as required by PDF Section 4.b and Section 5.
+- [ ] **Optional kwargs on `ECDSAScheme.sign()` / `verify()`**: Add `k: int | None = None` to `sign()` and `enforce_low_s: bool = False` to `verify()` (and optionally `sign()`) so the slim `attacks/helpers.py` wrapper can eventually be removed.
 - [ ] *(Optional per team plan)* Extract shared `crypto/math_utils.py` (`mod_inv`, `mod_sqrt`, Legendre symbol) if the team still wants it separate from the curve modules.
 - [ ] **Write Akram's report section (~6–7 pages):** $\mathbb{F}_p$ fundamentals, secp256k1 parameters & group law (including $P + (-P) = \mathcal{O}$ and $P = Q$), ECDSA algorithm + correctness proof, RFC 6979 & reference validation.
 
@@ -103,7 +95,7 @@ Even before Akram and Adem finish their updates, you can build ~85–90% of Phas
 ### Step 1 — Attack 1: ECDSA Nonce Reuse & Biased Nonce (`attacks/ecdsa_nonce_reuse.py`)
 - [x] Implement **nonce reuse private-key recovery** (recovers `k` and `d`, asserts exact match, forges a fraudulent `Transaction` and verifies it passes ECDSA verification).
 - [x] Implement **biased / predictable nonce weakness demo** (12-bit unknown suffix O(1) point-stepping recovery + predictable LCG PRNG recovery).
-- [x] Automatically uses Akram's `crypto.ecdsa.ECDSAScheme` once merged via `attacks/_compat.py`.
+- [x] Directly uses Akram's merged `crypto.ecdsa.ECDSAScheme` & `crypto.secp256k1_curve` (fallback removed; slim `attacks/helpers.py` adds only optional `k=` / `enforce_low_s=`).
 
 ### Step 2 — Attack 2: ECDSA $(r, s)$ Malleability + `low-s` Fix (`attacks/ecdsa_malleability.py`)
 - [x] Take a valid canonical low-`s` ECDSA-signed `Transaction` and compute $(r, n - s)$ without knowing the private key.

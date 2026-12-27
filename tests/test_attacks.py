@@ -16,12 +16,10 @@ ROOT_DIR = str(Path(__file__).resolve().parent.parent)
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from attacks._compat import (
-    DualSchemeBlockchain,
-    ECDSAScheme,
-    EdDSAScheme,
-    Transaction,
-)
+from attacks.helpers import DualSchemeBlockchain
+from blockchain.transaction import Transaction
+from crypto.ecdsa import ECDSAScheme
+from crypto.eddsa import EdDSAScheme
 from attacks.ecdsa_malleability import run_malleability_attack
 from attacks.ecdsa_nonce_reuse import (
     run_biased_nonce_attack,

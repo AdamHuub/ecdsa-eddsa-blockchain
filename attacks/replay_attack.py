@@ -26,12 +26,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from attacks._compat import (
-    DualSchemeBlockchain,
-    ECDSAScheme,
-    EdDSAScheme,
-    Transaction,
-)
+from attacks.helpers import DualSchemeBlockchain
+from blockchain.transaction import Transaction
+from crypto.ecdsa import ECDSAScheme
+from crypto.eddsa import EdDSAScheme
 
 
 def _get_scheme(scheme_name: str):

@@ -15,13 +15,10 @@ import sys
 import time
 from typing import Any, Dict
 
-from attacks._compat import (
-    DualSchemeBlockchain,
-    ECDSAScheme,
-    EdDSAScheme,
-    IS_FALLBACK_ECDSA,
-    Transaction,
-)
+from attacks.helpers import DualSchemeBlockchain
+from blockchain.transaction import Transaction
+from crypto.ecdsa import ECDSAScheme
+from crypto.eddsa import EdDSAScheme
 from attacks.ecdsa_malleability import run_malleability_attack
 from attacks.ecdsa_nonce_reuse import (
     run_biased_nonce_attack,
@@ -57,8 +54,7 @@ def demo_create_wallets(state: Dict[str, Any]) -> None:
         "bob_eddsa": (ed_priv, ed_pub),
     }
 
-    ec_label = "fallback secp256k1" if IS_FALLBACK_ECDSA else "crypto.ecdsa"
-    print(f"ECDSA backend       : {ec_label}")
+    print("ECDSA backend       : crypto.ecdsa (secp256k1)")
     print(f"Alice (ECDSA) priv  : {len(ec_priv)} bytes | {ec_priv.hex()[:32]}...")
     print(f"Alice (ECDSA) pub   : {len(ec_pub)} bytes | {ec_pub.hex()[:32]}... (compressed)")
     print(f"Bob   (EdDSA) seed  : {len(ed_priv)} bytes | {ed_priv.hex()[:32]}...")

@@ -40,7 +40,7 @@ Whenever you read the word "nonce," check which of those three columns it belong
 
 ## Part 1 — ECDSA (`secp256k1`) From Top to Bottom (ECDSA Only)
 
-This entire section is **100% ECDSA on `secp256k1`** — the exact signature algorithm used by Bitcoin and Ethereum, and implemented in your fallback/adapter [`attacks/_compat.py`](_compat.py) (and Akram's `crypto/ecdsa.py` once merged).
+This entire section is **100% ECDSA on `secp256k1`** — the exact signature algorithm used by Bitcoin and Ethereum, and implemented by Akram in [`crypto/secp256k1_curve.py`](../crypto/secp256k1_curve.py) and [`crypto/ecdsa.py`](../crypto/ecdsa.py).
 
 ### 1.0 The 30-Second Big Picture
 
@@ -162,7 +162,7 @@ To **decode** a 33-byte compressed key: verify $x < p$, compute $y^2 = (x^3 + 7)
    (A 256-bit integer representing the exact message bytes.)
 2. **Choose the secret ephemeral signing nonce $k \in [1, n - 1]$:**
    - *Classic (dangerous) ECDSA:* pick a random $k$ with a CSPRNG. **If the RNG breaks, leaks bits, or repeats $k$, your private key $d$ is stolen.**
-   - *Safe ECDSA (RFC 6979):* derive $k$ **deterministically** from `(d, SHA-256(M))` using an HMAC-SHA256 loop (implemented in `rfc6979_nonce()` inside [`attacks/_compat.py`](_compat.py)). Same `(d, M)` always gives the same $k$; different messages give completely independent $k$ values, with zero runtime RNG calls.
+   - *Safe ECDSA (RFC 6979):* derive $k$ **deterministically** from `(d, SHA-256(M))` using an HMAC-SHA256 loop (implemented in `rfc6979_nonce()` inside [`crypto/ecdsa.py`](../crypto/ecdsa.py)). Same `(d, M)` always gives the same $k$; different messages give completely independent $k$ values, with zero runtime RNG calls.
 3. **Compute the curve commitment point $R$ and its x-coordinate $r$:**
    $$R = k \cdot G = (x_R, y_R), \qquad r = x_R \bmod n$$
    *(If $r = 0$, pick another $k$.)*
@@ -214,7 +214,7 @@ Pretend $G$ has tiny prime order $n = 23$, Alice's secret key is $d = 7$, her se
 
 ### 1.8 Master ECDSA Variable Lookup Table
 
-| Symbol | Code Name (`attacks/_compat.py`) | Size / Type | Secret / Public | Meaning |
+| Symbol | Code Name (`crypto/ecdsa.py` / `secp256k1_curve.py`) | Size / Type | Secret / Public | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
 | $p$ | `P` | 256-bit prime | Public constant | Field modulus for coordinates $(x, y)$ |
 | $a, b$ | `A = 0, B = 7` | Small ints | Public constant | Curve equation $y^2 = x^3 + 7 \pmod p$ |

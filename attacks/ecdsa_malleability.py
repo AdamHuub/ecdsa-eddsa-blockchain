@@ -30,17 +30,12 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from attacks._compat import (
-    ED25519_L,
-    ECDSAScheme,
-    EdDSAScheme,
-    IS_FALLBACK_ECDSA,
-    MerkleTree,
-    N,
-    Transaction,
-    ecdsa_sign,
-    ecdsa_verify,
-)
+from attacks.helpers import MerkleTree, ecdsa_sign_custom, ecdsa_verify_low_s
+from blockchain.transaction import Transaction
+from crypto.ecdsa import ECDSAScheme
+from crypto.ed25519_curve import L as ED25519_L
+from crypto.eddsa import EdDSAScheme
+from crypto.secp256k1_curve import N
 
 
 def is_low_s(signature: bytes) -> bool:
@@ -85,7 +80,7 @@ def run_malleability_attack(verbose: bool = True) -> Dict[str, Any]:
     alice_priv, alice_pub = ecdsa.generate_keypair()
     tx_orig = Transaction(alice_pub, "Bob", 42.0, 0, ts, "ECDSA")
     # Sign with enforce_low_s=True so tx_orig is guaranteed to start in low-s form.
-    tx_orig.signature = ecdsa_sign(ecdsa, alice_priv, tx_orig.to_bytes(), enforce_low_s=True)
+    tx_orig.signature = ecdsa_sign_custom(alice_priv, tx_orig.to_bytes(), enforce_low_s=True)
 
     # Third-party attacker copies the transaction and flips s -> N - s
     # (notice alice_priv is NEVER used here!).
@@ -97,19 +92,19 @@ def run_malleability_attack(verbose: bool = True) -> Dict[str, Any]:
     mut_is_low = is_low_s(tx_mutated.signature)
 
     # Without low-s enforcement, BOTH signatures verify as True (the exploit!).
-    orig_valid_no_fix = ecdsa_verify(
-        ecdsa, alice_pub, tx_orig.to_bytes(), tx_orig.signature, enforce_low_s=False
+    orig_valid_no_fix = ecdsa_verify_low_s(
+        alice_pub, tx_orig.to_bytes(), tx_orig.signature, enforce_low_s=False
     )
-    mut_valid_no_fix = ecdsa_verify(
-        ecdsa, alice_pub, tx_mutated.to_bytes(), tx_mutated.signature, enforce_low_s=False
+    mut_valid_no_fix = ecdsa_verify_low_s(
+        alice_pub, tx_mutated.to_bytes(), tx_mutated.signature, enforce_low_s=False
     )
 
     # With low-s enforcement enabled, original passes and mutated twin is rejected!
-    orig_valid_with_fix = ecdsa_verify(
-        ecdsa, alice_pub, tx_orig.to_bytes(), tx_orig.signature, enforce_low_s=True
+    orig_valid_with_fix = ecdsa_verify_low_s(
+        alice_pub, tx_orig.to_bytes(), tx_orig.signature, enforce_low_s=True
     )
-    mut_valid_with_fix = ecdsa_verify(
-        ecdsa, alice_pub, tx_mutated.to_bytes(), tx_mutated.signature, enforce_low_s=True
+    mut_valid_with_fix = ecdsa_verify_low_s(
+        alice_pub, tx_mutated.to_bytes(), tx_mutated.signature, enforce_low_s=True
     )
 
     # Show the real blockchain impact: to_full_bytes() hashes the signature too,
@@ -143,9 +138,8 @@ def run_malleability_attack(verbose: bool = True) -> Dict[str, Any]:
         ed_plus_l_accepted = eddsa.verify(ed_pub, ed_msg, ed_sig_plus_l)
 
     if verbose:
-        backend = "fallback secp256k1" if IS_FALLBACK_ECDSA else "crypto.ecdsa"
         print("=" * 72)
-        print(f"ATTACK 2 — ECDSA (r, s) MALLEABILITY + low-s FIX ({backend})")
+        print("ATTACK 2 — ECDSA (r, s) MALLEABILITY + low-s FIX (crypto.ecdsa)")
         print("=" * 72)
         print(f"Original s is low-s?          : {orig_is_low}")
         print(f"Mutated (N - s) is low-s?     : {mut_is_low}")

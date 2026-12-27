@@ -24,7 +24,7 @@ Throughout this report, three unrelated values share the word *nonce*:
 3. **Proof-of-Work nonce** (`block.pow_nonce`): **public** throwaway counter incremented by miners until the block header's SHA-256 hash satisfies the difficulty target.
 
 > [!NOTE]
-> All Attack 1 and Attack 2 demonstrations were executed via [`attacks/_compat.py`](../attacks/_compat.py), which automatically plugs into Akram's `crypto.ecdsa.ECDSAScheme` once `origin/akram` is merged and uses a faithful pure-Python `secp256k1` + RFC 6979 implementation in the meantime. EdDSA checks execute directly against Adlane's merged [`crypto/eddsa.py`](../crypto/eddsa.py), and blockchain/replay checks execute on top of Adem's merged [`blockchain/`](../blockchain/) classes.
+> All demonstrations now run directly against the team's merged modules on branch `yasser`: Akram's [`crypto/ecdsa.py`](../crypto/ecdsa.py) and [`crypto/secp256k1_curve.py`](../crypto/secp256k1_curve.py), Adlane's [`crypto/eddsa.py`](../crypto/eddsa.py), and Adem's [`blockchain/`](../blockchain/) classes. The slim [`attacks/helpers.py`](../attacks/helpers.py) wrapper adds only the optional `k=` / `enforce_low_s=` toggles and `DualSchemeBlockchain` nonce/routing layer without duplicating any cryptography.
 
 ---
 
@@ -80,15 +80,15 @@ Verified output from running `python attacks/ecdsa_nonce_reuse.py`:
 
 ```text
 ========================================================================
-ATTACK 1A — ECDSA NONCE REUSE KEY RECOVERY (fallback secp256k1)
+ATTACK 1A — ECDSA NONCE REUSE KEY RECOVERY (crypto.ecdsa)
 ========================================================================
-Victim pubkey (33B) : 036956b212cc3a8e71ec08d9e00276d5...
-Victim privkey (d)  : 2c7a33ac44765d57db7ade6fd32e8abb...
-Tx1 r value         : 904403524f4514929685bf0d39fd3fd6...
-Tx2 r value         : 904403524f4514929685bf0d39fd3fd6...
+Victim pubkey (33B) : 0299341491f85f793e50f6e35a80df01...
+Victim privkey (d)  : 4f9f9e93be821500f4f8c90131d04848...
+Tx1 r value         : b3776bd9790e8e4b8af9a3135ea7ba81...
+Tx2 r value         : b3776bd9790e8e4b8af9a3135ea7ba81...
 Same r detected?    : True
-Recovered nonce k   : 0x11b8880aca76a19040ea93a9f1fe91be... (exact match: True)
-Recovered privkey d : 2c7a33ac44765d57db7ade6fd32e8abb... (exact match: True)
+Recovered nonce k   : 0xeb289c0288da251d2117085a5f382104... (exact match: True)
+Recovered privkey d : 4f9f9e93be821500f4f8c90131d04848... (exact match: True)
 Forged tx valid?    : True  (Alice -> Eve (Attacker), 9999.0)
 ------------------------------------------------------------------------
 FIX (ECDSA RFC 6979): distinct r values for tx1 vs tx2 -> True
@@ -97,8 +97,8 @@ FIX (EdDSA RFC 8032): distinct R values for tx1 vs tx2 -> True
 ========================================================================
 ATTACK 1B — BIASED & WEAK-PRNG NONCE RECOVERY (SINGLE SIGNATURE)
 ========================================================================
-[Biased Nonce]  12 unknown bits (4096 max tries) -> key recovered: True in 80.5 ms
-[Weak LCG PRNG] found at step #37 -> key recovered: True in 57.3 ms
+[Biased Nonce]  12 unknown bits (4096 max tries) -> key recovered: True in 60.0 ms
+[Weak LCG PRNG] found at step #37 -> key recovered: True in 64.9 ms
 Note: Even a few leaked bits across ~60-100 signatures suffice via
       Hidden Number Problem (HNP) + LLL lattice reduction.
 ```
@@ -144,14 +144,14 @@ Verified output from running `python attacks/ecdsa_malleability.py`:
 
 ```text
 ========================================================================
-ATTACK 2 — ECDSA (r, s) MALLEABILITY + low-s FIX (fallback secp256k1)
+ATTACK 2 — ECDSA (r, s) MALLEABILITY + low-s FIX (crypto.ecdsa)
 ========================================================================
 Original s is low-s?          : True
 Mutated (N - s) is low-s?     : False
 Verify WITHOUT low-s (orig)   : True
 Verify WITHOUT low-s (mutated): True  <-- MALLEABILITY EXPLOIT
-Original txid                 : 82291d6dd7b7d4976761fd21a0124b07...
-Mutated  txid                 : e76f1dc40ad9cc0a8408d4dc1f52591f...
+Original txid                 : 47c3c99bfe478e54f9efa8a388ab86b1...
+Mutated  txid                 : f3578294a6dda54d34a5aecc35fbc312...
 txid changed?                 : True
 Merkle root changed?          : True
 ------------------------------------------------------------------------
