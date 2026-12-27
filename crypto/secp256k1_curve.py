@@ -68,7 +68,7 @@ def scalar_mult(k: int, point: Point) -> Point:
         raise TypeError("scalar must be an integer")
     if k < 0:
         k = -k
-        point = (-point[0] % P, point[1] % P) if point is not IDENTITY else IDENTITY
+        point = (point[0] % P, (-point[1]) % P) if point is not IDENTITY else IDENTITY
     k %= N
     result = IDENTITY
     addend = point
