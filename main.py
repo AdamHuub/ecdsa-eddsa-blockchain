@@ -1,5 +1,9 @@
 """ARMO M1 SSI — Dual-Scheme Blockchain (ECDSA + EdDSA) Interactive CLI Demo.
 
+Built for the 15-20 minute live oral defense. Ties together wallet creation,
+dual-scheme block mining, all 3 Phase D security attacks, and Phase E
+benchmarking in one menu-driven script.
+
 Usage:
     python main.py              # Interactive menu for the 15-20 min oral defense
     python main.py --demo-all   # Non-interactive full end-to-end walkthrough
@@ -27,19 +31,27 @@ from attacks.replay_attack import run_demo as run_replay_demo
 
 
 def _banner(title: str) -> None:
+    """Print a clean ASCII section header (safe on Windows PowerShell cp1252)."""
     print("\n" + "=" * 72)
     print(title)
     print("=" * 72)
 
 
+# ---------------------------------------------------------------------------
+# Step 1: Wallet Creation
+# ---------------------------------------------------------------------------
+
+
 def demo_create_wallets(state: Dict[str, Any]) -> None:
+    """Generate one ECDSA wallet (Alice) and one EdDSA wallet (Bob) and store in state."""
     _banner("1. WALLET CREATION — ECDSA (secp256k1) & EdDSA (Ed25519)")
     ecdsa = ECDSAScheme()
     eddsa = EdDSAScheme()
 
-    ec_priv, ec_pub = ecdsa.generate_keypair()
-    ed_priv, ed_pub = eddsa.generate_keypair()
+    ec_priv, ec_pub = ecdsa.generate_keypair()  # 32B privkey, 33B compressed pubkey
+    ed_priv, ed_pub = eddsa.generate_keypair()  # 32B seed,    32B compressed pubkey
 
+    # Share generated wallets via `state` so Option 2 reuses the exact same keys.
     state["wallets"] = {
         "alice_ecdsa": (ec_priv, ec_pub),
         "bob_eddsa": (ed_priv, ed_pub),
@@ -53,8 +65,15 @@ def demo_create_wallets(state: Dict[str, Any]) -> None:
     print(f"Bob   (EdDSA) pub   : {len(ed_pub)} bytes | {ed_pub.hex()[:32]}... (compressed)")
 
 
+# ---------------------------------------------------------------------------
+# Step 2: Dual-Scheme Block Mining & Validation
+# ---------------------------------------------------------------------------
+
+
 def demo_dual_scheme_block(state: Dict[str, Any]) -> None:
+    """Mine and validate a single block containing both an ECDSA and an EdDSA tx."""
     _banner("2. DUAL-SCHEME BLOCK MINING & FULL CHAIN VALIDATION")
+    # Automatically create wallets if Option 2 is run before Option 1.
     if "wallets" not in state:
         demo_create_wallets(state)
 
@@ -64,14 +83,17 @@ def demo_dual_scheme_block(state: Dict[str, Any]) -> None:
     bob_priv, bob_pub = state["wallets"]["bob_eddsa"]
     ts = time.time()
 
+    # Transaction 1: Alice signs with ECDSA (secp256k1).
     tx_ec = Transaction(alice_pub, bob_pub.hex(), 20.0, 0, ts, "ECDSA")
     tx_ec.sign(alice_priv, ecdsa)
 
+    # Transaction 2: Bob signs with EdDSA (Ed25519).
     tx_ed = Transaction(bob_pub, alice_pub.hex(), 7.5, 0, ts + 0.1, "EdDSA")
     tx_ed.sign(bob_priv, eddsa)
 
+    # DualSchemeBlockchain routes each tx to its matching verifier and tracks nonces.
     chain = DualSchemeBlockchain(
-        difficulty=2,
+        difficulty=2,  # Low difficulty keeps live demo mining instantaneous.
         enforce_nonces=True,
         enforce_low_s=False,
         initial_balances={alice_pub.hex(): 100.0, bob_pub.hex(): 50.0},
@@ -94,20 +116,34 @@ def demo_dual_scheme_block(state: Dict[str, Any]) -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# Steps 3-5: Phase D Security Attacks
+# ---------------------------------------------------------------------------
+
+
 def demo_attack_1() -> None:
+    """Run Attack 1A (nonce reuse key recovery) and 1B (biased/weak-PRNG nonce)."""
     run_nonce_reuse_attack(verbose=True)
     run_biased_nonce_attack(verbose=True)
 
 
 def demo_attack_2() -> None:
+    """Run Attack 2 (ECDSA (r, N-s) malleability, low-s fix, and EdDSA contrast)."""
     run_malleability_attack(verbose=True)
 
 
 def demo_attack_3() -> None:
+    """Run Attack 3 (transaction replay & account_nonce fix for EdDSA and ECDSA)."""
     run_replay_demo(verbose=True)
 
 
+# ---------------------------------------------------------------------------
+# Step 6: Phase E Performance Benchmarks
+# ---------------------------------------------------------------------------
+
+
 def _measure_ms(fn, iterations: int) -> float:
+    """Return average execution time of fn() in milliseconds over `iterations` runs."""
     t0 = time.perf_counter()
     for _ in range(iterations):
         fn()
@@ -115,7 +151,9 @@ def _measure_ms(fn, iterations: int) -> float:
 
 
 def demo_benchmarks() -> None:
+    """Call Adem's benchmarks/run_benchmarks.py if present, else run a quick preview."""
     _banner("6. PERFORMANCE BENCHMARKS (ECDSA vs. EdDSA)")
+    # Auto-hook into Adem's full Phase E suite once merged (no edit to main.py needed).
     try:
         import benchmarks.run_benchmarks as bench_mod  # type: ignore[import-not-found]
 
@@ -168,7 +206,13 @@ def demo_benchmarks() -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# Entrypoints (interactive menu & non-interactive --demo-all mode)
+# ---------------------------------------------------------------------------
+
+
 def run_all_demos() -> None:
+    """Execute Steps 1 -> 6 sequentially without prompting (ideal for testing/logs)."""
     state: Dict[str, Any] = {}
     demo_create_wallets(state)
     demo_dual_scheme_block(state)
@@ -180,6 +224,7 @@ def run_all_demos() -> None:
 
 
 def interactive_menu() -> None:
+    """Display the interactive CLI menu used during the live oral defense."""
     state: Dict[str, Any] = {}
     actions = {
         "1": ("Create ECDSA & EdDSA Wallets", lambda: demo_create_wallets(state)),
@@ -208,6 +253,7 @@ def interactive_menu() -> None:
 
 
 def main() -> None:
+    """Route `--demo-all` to automatic mode; otherwise open the interactive menu."""
     if "--demo-all" in sys.argv[1:]:
         run_all_demos()
     else:

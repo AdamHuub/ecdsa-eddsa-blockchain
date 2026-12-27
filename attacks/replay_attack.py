@@ -1,12 +1,17 @@
 """Attack 3 — Transaction Replay Attack + Incrementing account_nonce Fix.
 
-Unlike Attacks 1 and 2, a replay attack does NOT break the cryptography at all.
-It works equally against BOTH ECDSA and EdDSA because a digital signature only
-proves authenticity of message bytes—it carries no memory of past blocks.
+Key insight:
+    Unlike Attacks 1 and 2, a replay attack does NOT break any cryptography.
+    It works equally against BOTH EdDSA and ECDSA because a digital signature
+    only proves "Alice signed these exact bytes" — it has NO memory of whether
+    that transaction was already mined in an earlier block.
 
-Rebroadcasting Alice's valid signed transaction drains her balance repeatedly
-unless the blockchain enforces a strictly incrementing per-sender
-``account_nonce`` (which is covered by the signature via ``tx.to_bytes()``).
+Countermeasure:
+    The blockchain tracks a per-sender sequence counter ``expected_nonces``
+    (0, 1, 2, ...). Because ``account_nonce`` is part of ``tx.to_bytes()``,
+    Alice's signature cryptographically locks it in:
+      - Replaying the old tx fails the nonce check (stale nonce).
+      - Bumping account_nonce without Alice's private key breaks the signature.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict
 
+# Ensure repository root is importable when running this script directly.
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -29,6 +35,7 @@ from attacks._compat import (
 
 
 def _get_scheme(scheme_name: str):
+    """Return the SignatureScheme instance matching scheme_name."""
     if scheme_name == "EdDSA":
         return EdDSAScheme()
     if scheme_name == "ECDSA":
@@ -38,6 +45,7 @@ def _get_scheme(scheme_name: str):
 
 def run_replay_attack(scheme_name: str = "EdDSA", verbose: bool = True) -> Dict[str, Any]:
     """Demonstrate replay draining balances (off) and account_nonce blocking it (on)."""
+    # Setup wallets (works identically for EdDSA and ECDSA).
     scheme = _get_scheme(scheme_name)
     alice_priv, alice_pub = scheme.generate_keypair()
     _, bob_pub = scheme.generate_keypair()
@@ -47,16 +55,20 @@ def run_replay_attack(scheme_name: str = "EdDSA", verbose: bool = True) -> Dict[
     transfer_amount = 30.0
     ts = time.time()
 
-    # Alice signs ONE legitimate transaction (account_nonce = 0)
+    # Alice signs ONE legitimate payment: 30.0 coins to Bob with account_nonce = 0.
     tx_legit = Transaction(alice_pub, bob_id, transfer_amount, 0, ts, scheme_name)
     tx_legit.sign(alice_priv, scheme)
 
-    # --- Scenario A: Vulnerable chain (enforce_nonces=False) ---
+    # -----------------------------------------------------------------------
+    # Scenario A: Vulnerable chain (enforce_nonces=False)
+    # -----------------------------------------------------------------------
     vuln_chain = DualSchemeBlockchain(
         difficulty=2,
         enforce_nonces=False,
         initial_balances={alice_id: initial_alice, bob_id: 0.0},
     )
+    # An attacker rebroadcasts the EXACT same signed bytes in Blocks 2 and 3.
+    # Every block passes signature verification, so Alice is charged 3x (90.0)!
     vuln_chain.add_block([tx_legit])
     vuln_chain.add_block([tx_legit])  # Replay #1
     vuln_chain.add_block([tx_legit])  # Replay #2
@@ -64,23 +76,28 @@ def run_replay_attack(scheme_name: str = "EdDSA", verbose: bool = True) -> Dict[
     vuln_alice_bal = vuln_chain.balances[alice_id]
     vuln_bob_bal = vuln_chain.balances[bob_id]
 
-    # --- Scenario B: Protected chain (enforce_nonces=True) ---
+    # -----------------------------------------------------------------------
+    # Scenario B: Protected chain (enforce_nonces=True)
+    # -----------------------------------------------------------------------
     safe_chain = DualSchemeBlockchain(
         difficulty=2,
         enforce_nonces=True,
         initial_balances={alice_id: initial_alice, bob_id: 0.0},
     )
-    safe_chain.add_block([tx_legit])  # Accepted (nonce 0 -> expected becomes 1)
+    # Block 1 accepts nonce=0 and advances expected_nonces[Alice] to 1.
+    safe_chain.add_block([tx_legit])
 
+    # Attempt 1: Attacker replays the exact same tx (stale nonce=0 != expected 1).
     replay_blocked = False
     replay_error = ""
     try:
-        safe_chain.add_block([tx_legit])  # Replay with stale nonce=0
+        safe_chain.add_block([tx_legit])
     except ValueError as exc:
         replay_blocked = True
         replay_error = str(exc)
 
-    # Attacker tries bumping account_nonce=1 while reusing Alice's old signature
+    # Attempt 2: Attacker bumps account_nonce to 1 while keeping Alice's old
+    # signature. Because account_nonce is inside tx.to_bytes(), verification fails.
     tx_tampered_nonce = Transaction(alice_pub, bob_id, transfer_amount, 1, ts, scheme_name)
     tx_tampered_nonce.signature = tx_legit.signature
     tampered_blocked = False
@@ -91,7 +108,7 @@ def run_replay_attack(scheme_name: str = "EdDSA", verbose: bool = True) -> Dict[
         tampered_blocked = True
         tampered_error = str(exc)
 
-    # Alice signs a brand-new legitimate transaction with account_nonce=1
+    # Only Alice (holding alice_priv) can sign a fresh transaction with account_nonce=1.
     tx_fresh = Transaction(alice_pub, bob_id, transfer_amount, 1, ts + 1.0, scheme_name)
     tx_fresh.sign(alice_priv, scheme)
     safe_chain.add_block([tx_fresh])

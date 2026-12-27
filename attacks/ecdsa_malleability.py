@@ -1,12 +1,20 @@
 """Attack 2 — ECDSA (r, s) Signature Malleability + low-s Fix (+ EdDSA Contrast).
 
-Because secp256k1 is symmetric across the x-axis (y and -y share the same x),
-any third party holding a valid ECDSA signature (r, s) can compute (r, N - s)
-WITHOUT knowing the private key. Both verify as True unless low-s enforcement
-(BIP 62 / BIP 146: require 1 <= s <= N // 2) is enabled.
+Why ECDSA is malleable:
+    On secp256k1 (y^2 = x^3 + 7 mod P), every point R = (x, y) has a mirror
+    twin -R = (x, -y mod P) with the EXACT same x-coordinate. Because ECDSA
+    verification only checks the x-coordinate, any third party holding a valid
+    signature (r, s) can replace it with (r, N - s) WITHOUT knowing the private
+    key, and verification still returns True!
 
-Changing the signature bytes alters SHA-256(tx.to_full_bytes()), mutating both
-the transaction ID and the block's Merkle root.
+Why it breaks blockchains:
+    txid = SHA-256(tx.to_full_bytes()), and to_full_bytes() includes the
+    signature. Mutating (r, s) -> (r, N - s) changes both the txid and the
+    block's Merkle root while keeping the payment valid (the classic Mt. Gox /
+    pre-SegWit Bitcoin malleability bug).
+
+Countermeasure (BIP 62 / BIP 146 "low-s"):
+    Require 1 <= s <= N // 2 so only the canonical smaller half is accepted.
 """
 
 from __future__ import annotations
@@ -17,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict
 
+# Ensure repository root is importable when running this script directly.
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -35,7 +44,12 @@ from attacks._compat import (
 
 
 def is_low_s(signature: bytes) -> bool:
-    """Return True if 1 <= s <= N // 2 (canonical low-s form)."""
+    """Return True if 1 <= s <= N // 2 (canonical low-s form).
+
+    Because the curve order N is odd, for every valid pair {s, N - s},
+    EXACTLY ONE value is in [1, N // 2] ("low-s") and its twin is in
+    [N // 2 + 1, N - 1] ("high-s").
+    """
     if len(signature) != 64:
         return False
     s = int.from_bytes(signature[32:], "big")
@@ -43,7 +57,12 @@ def is_low_s(signature: bytes) -> bool:
 
 
 def malleate_ecdsa_signature(signature: bytes) -> bytes:
-    """Compute the malleable twin signature (r, N - s) without the private key."""
+    """Compute the malleable twin signature (r, N - s) without the private key.
+
+    Replacing s with -s mod N negates w = s^(-1), which negates u1 and u2,
+    producing -R = (x_R, -y_R mod P) during verification. Its x-coordinate
+    is still x_R, so x(-R) mod N == r still passes unless low-s is enforced!
+    """
     if len(signature) != 64:
         raise ValueError("ECDSA signature must be 64-byte raw (r || s)")
     r = int.from_bytes(signature[:32], "big")
@@ -60,19 +79,24 @@ def run_malleability_attack(verbose: bool = True) -> Dict[str, Any]:
     eddsa = EdDSAScheme()
     ts = time.time()
 
-    # --- Part A: ECDSA (r, s) -> (r, N - s) ---
+    # -----------------------------------------------------------------------
+    # Part A: ECDSA (r, s) -> (r, N - s) malleability & low-s fix
+    # -----------------------------------------------------------------------
     alice_priv, alice_pub = ecdsa.generate_keypair()
     tx_orig = Transaction(alice_pub, "Bob", 42.0, 0, ts, "ECDSA")
-    # Sign with low-s enforcement so tx_orig is guaranteed canonical low-s
+    # Sign with enforce_low_s=True so tx_orig is guaranteed to start in low-s form.
     tx_orig.signature = ecdsa_sign(ecdsa, alice_priv, tx_orig.to_bytes(), enforce_low_s=True)
 
-    # Third party mutates (r, s) -> (r, N - s) without alice_priv
+    # Third-party attacker copies the transaction and flips s -> N - s
+    # (notice alice_priv is NEVER used here!).
     tx_mutated = Transaction(alice_pub, "Bob", 42.0, 0, ts, "ECDSA")
     tx_mutated.signature = malleate_ecdsa_signature(tx_orig.signature)
 
+    # Confirm original is low-s and mutated twin is high-s.
     orig_is_low = is_low_s(tx_orig.signature)
     mut_is_low = is_low_s(tx_mutated.signature)
 
+    # Without low-s enforcement, BOTH signatures verify as True (the exploit!).
     orig_valid_no_fix = ecdsa_verify(
         ecdsa, alice_pub, tx_orig.to_bytes(), tx_orig.signature, enforce_low_s=False
     )
@@ -80,6 +104,7 @@ def run_malleability_attack(verbose: bool = True) -> Dict[str, Any]:
         ecdsa, alice_pub, tx_mutated.to_bytes(), tx_mutated.signature, enforce_low_s=False
     )
 
+    # With low-s enforcement enabled, original passes and mutated twin is rejected!
     orig_valid_with_fix = ecdsa_verify(
         ecdsa, alice_pub, tx_orig.to_bytes(), tx_orig.signature, enforce_low_s=True
     )
@@ -87,23 +112,29 @@ def run_malleability_attack(verbose: bool = True) -> Dict[str, Any]:
         ecdsa, alice_pub, tx_mutated.to_bytes(), tx_mutated.signature, enforce_low_s=True
     )
 
+    # Show the real blockchain impact: to_full_bytes() hashes the signature too,
+    # so mutating (r, s) changes BOTH the txid and the block's Merkle root.
     txid_orig = hashlib.sha256(tx_orig.to_full_bytes()).hexdigest()
     txid_mutated = hashlib.sha256(tx_mutated.to_full_bytes()).hexdigest()
     merkle_orig = MerkleTree([tx_orig]).get_root().hex()
     merkle_mutated = MerkleTree([tx_mutated]).get_root().hex()
 
-    # --- Part B: EdDSA (Ed25519) malleability resistance ---
+    # -----------------------------------------------------------------------
+    # Part B: Contrast with EdDSA (Ed25519 / RFC 8032)
+    # -----------------------------------------------------------------------
     ed_priv, ed_pub = eddsa.generate_keypair()
     ed_msg = b"ARMO M1 SSI EdDSA malleability check"
     ed_sig = eddsa.sign(ed_priv, ed_msg)
     ed_r_bytes = ed_sig[:32]
     ed_s = int.from_bytes(ed_sig[32:], "little")
 
-    # Attempt 1: S' = L - S (negation trick)
+    # Attempt 1: S' = L - S (negation trick).
+    # Fails because EdDSA checks FULL point equality S*B == R + k*A, not just x-coord.
     ed_sig_neg = ed_r_bytes + ((ED25519_L - ed_s) % ED25519_L).to_bytes(32, "little")
     ed_neg_accepted = eddsa.verify(ed_pub, ed_msg, ed_sig_neg)
 
-    # Attempt 2: S' = S + L (non-canonical overflow >= L)
+    # Attempt 2: S' = S + L (wrap-around trick).
+    # Algebraically (S + L)*B == S*B, so RFC 8032 explicitly rejects S >= L.
     ed_plus_l_accepted = False
     ed_plus_l_tested = False
     if ed_s + ED25519_L < (1 << 256):
