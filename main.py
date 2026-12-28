@@ -11,7 +11,8 @@ zero-dependency, Linux-terminal-style menu spanning every module in the repo:
   7. Full End-to-End Oral Defense Walkthrough
 
 Usage:
-    python main.py                  # Interactive Linux-style terminal console
+    python main.py                  # Interactive console (pre-loaded demo state)
+    python main.py --empty          # Start console with empty wallets/mempool/chain
     python main.py -h / --help      # Show CLI flags, commands, and examples
     python main.py --demo-all       # Full end-to-end walkthrough (1 -> 6)
     python main.py --attack 2       # Run one attack directly (1a/1b/1/2/3/all)
@@ -241,7 +242,7 @@ class Wallet:
 class SessionState:
     """Shared state across all interactive menus."""
 
-    def __init__(self) -> None:
+    def __init__(self, preload_demo: bool = True) -> None:
         self.ecdsa = ECDSAScheme()
         self.eddsa = EdDSAScheme()
         self.wallets: Dict[str, Wallet] = {}
@@ -252,6 +253,8 @@ class SessionState:
             enforce_nonces=True,
             enforce_low_s=False,
         )
+        if preload_demo:
+            self.preload_sample_state()
 
     def scheme_for(self, scheme_type: str):
         return self.ecdsa if scheme_type == "ECDSA" else self.eddsa
@@ -286,17 +289,59 @@ class SessionState:
         return wallet
 
     def seed_demo_wallets(self) -> List[Wallet]:
-        """Quick-create Alice (ECDSA), Bob (EdDSA), and Charlie (ECDSA)."""
+        """Quick-create Alice (ECDSA), Bob (EdDSA), Charlie (ECDSA), Diana (EdDSA)."""
         seeded: List[Wallet] = []
         specs = [
-            ("Alice", "ECDSA", 100.0),
-            ("Bob", "EdDSA", 50.0),
-            ("Charlie", "ECDSA", 25.0),
+            ("Alice", "ECDSA", 150.0),
+            ("Bob", "EdDSA", 100.0),
+            ("Charlie", "ECDSA", 75.0),
+            ("Diana", "EdDSA", 60.0),
         ]
         for name, scheme_type, balance in specs:
             if name not in self.wallets:
                 seeded.append(self.create_wallet(name, scheme_type, balance))
         return seeded
+
+    def _make_signed_tx(
+        self,
+        sender: Wallet,
+        recipient: Wallet,
+        amount: float,
+        ts: float,
+    ) -> Transaction:
+        tx = Transaction(
+            sender=sender.public_key,
+            recipient=recipient.public_key.hex(),
+            amount=amount,
+            account_nonce=self.suggested_nonce(sender.public_key),
+            timestamp=ts,
+            scheme_type=sender.scheme_type,
+        )
+        tx.sign(sender.private_key, self.scheme_for(sender.scheme_type))
+        return tx
+
+    def preload_sample_state(self) -> None:
+        """Populate wallets, 2 mined dual-scheme blocks, and 2 pending mempool txs."""
+        self.seed_demo_wallets()
+        alice = self.wallets["Alice"]
+        bob = self.wallets["Bob"]
+        charlie = self.wallets["Charlie"]
+        diana = self.wallets["Diana"]
+        ts = time.time()
+
+        # Block #1: Alice (ECDSA) -> Bob (25.0) and Bob (EdDSA) -> Charlie (10.0)
+        b1_tx1 = self._make_signed_tx(alice, bob, 25.0, ts - 120.0)
+        b1_tx2 = self._make_signed_tx(bob, charlie, 10.0, ts - 115.0)
+        self.chain.add_block([b1_tx1, b1_tx2])
+
+        # Block #2: Charlie (ECDSA) -> Diana (15.0) and Diana (EdDSA) -> Alice (5.0)
+        b2_tx1 = self._make_signed_tx(charlie, diana, 15.0, ts - 60.0)
+        b2_tx2 = self._make_signed_tx(diana, alice, 5.0, ts - 55.0)
+        self.chain.add_block([b2_tx1, b2_tx2])
+
+        # Mempool: 2 ready-to-mine pending dual-scheme txs (nonces auto-incremented)
+        self.mempool.append(self._make_signed_tx(alice, charlie, 12.5, ts - 10.0))
+        self.mempool.append(self._make_signed_tx(bob, diana, 8.0, ts - 5.0))
 
     def suggested_nonce(self, sender_pub: bytes) -> int:
         """Return next expected nonce accounting for pending txs in the mempool."""
@@ -421,7 +466,7 @@ def _wallet_create_flow(session: SessionState, scheme_type: str) -> None:
 def _wallet_seed_demo(session: SessionState) -> None:
     created = session.seed_demo_wallets()
     if not created:
-        print(Style.warn("Demo wallets (Alice, Bob, Charlie) already exist."))
+        print(Style.warn("Demo wallets (Alice, Bob, Charlie, Diana) already exist."))
         return
     print(Style.ok(f"[OK] Seeded {len(created)} demo wallet(s):"))
     for w in created:
@@ -495,7 +540,7 @@ def menu_wallets(session: SessionState) -> bool:
         items=[
             ("1", "Create ECDSA wallet (secp256k1)", lambda: _wallet_create_flow(session, "ECDSA")),
             ("2", "Create EdDSA wallet (Ed25519)", lambda: _wallet_create_flow(session, "EdDSA")),
-            ("3", "Quick-seed 3 demo wallets (Alice/Bob/Charlie)", lambda: _wallet_seed_demo(session)),
+            ("3", "Quick-seed 4 demo wallets (Alice/Bob/Charlie/Diana)", lambda: _wallet_seed_demo(session)),
             ("4", "List all wallets, nonces & balances", lambda: _wallet_list(session)),
             ("5", "Sign & verify a custom message (inspect Ed25519 clamping)", lambda: _wallet_sign_verify_message(session)),
         ],
@@ -1076,8 +1121,8 @@ def run_all_demos() -> None:
 # ---------------------------------------------------------------------------
 
 
-def interactive_menu() -> None:
-    session = SessionState()
+def interactive_menu(preload_demo: bool = True) -> None:
+    session = SessionState(preload_demo=preload_demo)
     while True:
         _box_header(
             "ARMO M1 SSI — DUAL-SCHEME BLOCKCHAIN CONSOLE",
@@ -1184,6 +1229,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="run performance benchmarks (auto-hooks benchmarks/run_benchmarks.py)",
     )
     parser.add_argument(
+        "--empty",
+        action="store_true",
+        help="start the interactive console empty instead of pre-loading demo wallets/txs/blocks",
+    )
+    parser.add_argument(
         "--no-color",
         action="store_true",
         help="disable ANSI terminal colors",
@@ -1218,7 +1268,7 @@ def main() -> None:
     elif args.bench:
         demo_benchmarks()
     else:
-        interactive_menu()
+        interactive_menu(preload_demo=not args.empty)
 
 
 if __name__ == "__main__":
