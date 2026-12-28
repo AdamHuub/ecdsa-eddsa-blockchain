@@ -11,13 +11,18 @@ zero-dependency, Linux-terminal-style menu spanning every module in the repo:
   7. Full End-to-End Oral Defense Walkthrough
 
 Usage:
-    python main.py              # Interactive Linux-style terminal console
-    python main.py --demo-all   # Non-interactive full end-to-end walkthrough
-    python main.py --no-color   # Disable ANSI terminal colors
+    python main.py                  # Interactive Linux-style terminal console
+    python main.py -h / --help      # Show CLI flags, commands, and examples
+    python main.py --demo-all       # Full end-to-end walkthrough (1 -> 6)
+    python main.py --attack 2       # Run one attack directly (1a/1b/1/2/3/all)
+    python main.py --tests          # Run all available test suites + summary
+    python main.py --bench          # Run performance benchmarks
+    python main.py --no-color       # Disable ANSI terminal colors
 """
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import hashlib
 import os
@@ -890,7 +895,7 @@ def _run_test_script(rel_path: str) -> bool:
     return False
 
 
-def _run_all_tests() -> None:
+def _run_all_tests() -> bool:
     suites = [
         "tests/test_rfc6979.py",
         "tests/test_rfc8032.py",
@@ -907,6 +912,7 @@ def _run_all_tests() -> None:
     for rel, ok in results:
         tag = Style.ok("[PASS]") if ok else Style.err("[FAIL]")
         print(f"  {tag}  {rel}")
+    return all(ok for _, ok in results)
 
 
 def menu_tests(session: SessionState) -> bool:
@@ -1127,11 +1133,90 @@ def interactive_menu() -> None:
             print(Style.err(f"Unknown command or option: {cmd!r} (type 'help')"))
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    """Build Linux-style CLI argument parser with -h/--help and direct flags."""
+    epilog = (
+        "interactive console commands:\n"
+        "  <number>        Select a menu entry\n"
+        "  status          Print live wallets, mempool, and chain status\n"
+        "  clear / cls     Clear the terminal screen\n"
+        "  help / ?        Show interactive command help\n"
+        "  back / ..       Return to the parent menu (same as 0)\n"
+        "  exit / quit / q Exit the console\n"
+        "\n"
+        "examples:\n"
+        "  python main.py                  Launch interactive console\n"
+        "  python main.py --demo-all       Run full oral-defense walkthrough\n"
+        "  python main.py --attack 1a      Run ECDSA nonce-reuse key recovery\n"
+        "  python main.py --attack all     Run all security attacks (1A,1B,2,3)\n"
+        "  python main.py --tests          Run RFC 6979, RFC 8032 & attack tests\n"
+        "  python main.py --bench          Run ECDSA vs. EdDSA benchmarks\n"
+        "  python main.py --no-color       Disable ANSI colors"
+    )
+    parser = argparse.ArgumentParser(
+        prog="main.py",
+        description=(
+            "ARMO M1 SSI — Dual-Scheme Blockchain Console "
+            "(ECDSA secp256k1 + EdDSA Ed25519)"
+        ),
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--demo-all",
+        action="store_true",
+        help="run the full end-to-end defense walkthrough (steps 1 -> 6)",
+    )
+    action.add_argument(
+        "--attack",
+        choices=("1a", "1b", "1", "2", "3", "all"),
+        help="run a specific Phase D security attack directly (1a, 1b, 1, 2, 3, all)",
+    )
+    action.add_argument(
+        "--tests",
+        action="store_true",
+        help="run all available unit/RFC test suites and exit non-zero on failure",
+    )
+    action.add_argument(
+        "--bench",
+        action="store_true",
+        help="run performance benchmarks (auto-hooks benchmarks/run_benchmarks.py)",
+    )
+    parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help="disable ANSI terminal colors",
+    )
+    return parser
+
+
 def main() -> None:
-    args = sys.argv[1:]
-    Style.configure(force_no_color="--no-color" in args)
-    if "--demo-all" in args:
+    parser = _build_parser()
+    args = parser.parse_args()
+    Style.configure(force_no_color=args.no_color)
+
+    if args.demo_all:
         run_all_demos()
+    elif args.attack is not None:
+        if args.attack == "1a":
+            run_nonce_reuse_attack(verbose=True)
+        elif args.attack == "1b":
+            run_biased_nonce_attack(verbose=True)
+        elif args.attack == "1":
+            demo_attack_1()
+        elif args.attack == "2":
+            demo_attack_2()
+        elif args.attack == "3":
+            demo_attack_3()
+        else:
+            _run_all_attacks()
+    elif args.tests:
+        ok = _run_all_tests()
+        if not ok:
+            sys.exit(1)
+    elif args.bench:
+        demo_benchmarks()
     else:
         interactive_menu()
 
