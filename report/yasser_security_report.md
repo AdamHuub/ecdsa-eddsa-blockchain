@@ -24,7 +24,7 @@ Throughout this report, three unrelated values share the word *nonce*:
 3. **Proof-of-Work nonce** (`block.pow_nonce`): **public** throwaway counter incremented by miners until the block header's SHA-256 hash satisfies the difficulty target.
 
 > [!NOTE]
-> All demonstrations now run directly against the team's merged modules on branch `yasser`: Akram's [`crypto/ecdsa.py`](../crypto/ecdsa.py) and [`crypto/secp256k1_curve.py`](../crypto/secp256k1_curve.py), Adlane's [`crypto/eddsa.py`](../crypto/eddsa.py), and Adem's [`blockchain/`](../blockchain/) classes. The slim [`attacks/helpers.py`](../attacks/helpers.py) wrapper adds only the optional `k=` / `enforce_low_s=` toggles and `DualSchemeBlockchain` nonce/routing layer without duplicating any cryptography.
+> All demonstrations now run directly against the team's merged modules on branch `yasser`: Akram's [`crypto/ecdsa.py`](../crypto/ecdsa.py) and [`crypto/secp256k1_curve.py`](../crypto/secp256k1_curve.py) (with the `scalar_mult` negative-scalar negation bug patched on `yasser` in commit `93c3dff` for clean testing), Adlane's [`crypto/eddsa.py`](../crypto/eddsa.py), and Adem's [`blockchain/`](../blockchain/) classes. The slim [`attacks/helpers.py`](../attacks/helpers.py) wrapper adds only the optional `k=` / `enforce_low_s=` toggles and `DualSchemeBlockchain` nonce/routing layer without duplicating any cryptography.
 
 ---
 
@@ -278,7 +278,7 @@ where `prefix` is the secret upper 32 bytes of $\text{SHA-512}(\text{seed})$. Be
 | **Hash function** | SHA-256 (standard here) | SHA-512 |
 | **Side-channel posture** | Harder to make constant-time from scratch | Easier (unified formulas + fixed 255-bit clamping) |
 | **Blockchain replay** | Vulnerable without `account_nonce` | Vulnerable without `account_nonce` |
-| **Quick Python timing** *(preview)* | Keygen `10.68 ms` / Sign `10.98 ms` / Verify `22.30 ms` *(affine)* | Keygen `0.35 ms` / Sign `0.72 ms` / Verify `2.65 ms` *(proj. + table + Shamir)* |
+| **Quick Python timing** *(preview)* | Keygen `10.50 ms` / Sign `11.13 ms` / Verify `22.24 ms` *(affine)* | Keygen `0.44 ms` / Sign `0.84 ms` / Verify `2.68 ms` *(proj. + table + Shamir)* |
 | **Major blockchain adoption** | Bitcoin, Ethereum, Litecoin | Solana, Cardano, Stellar, Polkadot |
 
 > *Timing note:* The preview figures above come from `python main.py --demo-all` (20 iterations, pure Python). Part of Ed25519's speedup reflects Adlane's extended projective coordinates, 4-bit base table, and Shamir's trick compared to affine `secp256k1` arithmetic.
