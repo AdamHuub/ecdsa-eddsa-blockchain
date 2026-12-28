@@ -56,7 +56,7 @@ ecdsa-eddsa-blockchain/
 The core project runs on **Python 3.10+ using only the standard library** (no external packages required for the from-scratch implementations, attacks, or CLI).
 
 ```bash
-# Launch the interactive Linux-style terminal console (pre-loaded with 4 wallets, 2 mined blocks, and 2 mempool txs)
+# Launch the interactive Linux-style terminal console (pre-loaded with 8 wallets, 5 mined blocks / 15 txs, and 6 mempool txs)
 python main.py
 
 # Start the interactive console empty (0 wallets, 0 mempool, Genesis block only)

@@ -289,13 +289,17 @@ class SessionState:
         return wallet
 
     def seed_demo_wallets(self) -> List[Wallet]:
-        """Quick-create Alice (ECDSA), Bob (EdDSA), Charlie (ECDSA), Diana (EdDSA)."""
+        """Quick-create 8 mixed wallets (4 ECDSA + 4 EdDSA)."""
         seeded: List[Wallet] = []
         specs = [
-            ("Alice", "ECDSA", 150.0),
-            ("Bob", "EdDSA", 100.0),
-            ("Charlie", "ECDSA", 75.0),
-            ("Diana", "EdDSA", 60.0),
+            ("Alice", "ECDSA", 500.0),
+            ("Bob", "EdDSA", 420.0),
+            ("Charlie", "ECDSA", 310.0),
+            ("Diana", "EdDSA", 280.0),
+            ("Eve", "ECDSA", 195.0),
+            ("Frank", "EdDSA", 160.0),
+            ("Grace", "ECDSA", 240.0),
+            ("Heidi", "EdDSA", 185.0),
         ]
         for name, scheme_type, balance in specs:
             if name not in self.wallets:
@@ -321,27 +325,37 @@ class SessionState:
         return tx
 
     def preload_sample_state(self) -> None:
-        """Populate wallets, 2 mined dual-scheme blocks, and 2 pending mempool txs."""
+        """Populate 8 wallets, 5 mined dual-scheme blocks (15 txs), and 6 mempool txs."""
         self.seed_demo_wallets()
-        alice = self.wallets["Alice"]
-        bob = self.wallets["Bob"]
-        charlie = self.wallets["Charlie"]
-        diana = self.wallets["Diana"]
+        w = self.wallets
         ts = time.time()
 
-        # Block #1: Alice (ECDSA) -> Bob (25.0) and Bob (EdDSA) -> Charlie (10.0)
-        b1_tx1 = self._make_signed_tx(alice, bob, 25.0, ts - 120.0)
-        b1_tx2 = self._make_signed_tx(bob, charlie, 10.0, ts - 115.0)
-        self.chain.add_block([b1_tx1, b1_tx2])
+        # 5 mined dual-scheme blocks (3 mixed ECDSA + EdDSA transactions each)
+        mined_blocks = [
+            [("Alice", "Bob", 45.0, -300), ("Bob", "Charlie", 22.5, -295), ("Eve", "Diana", 18.0, -290)],
+            [("Charlie", "Frank", 30.0, -240), ("Diana", "Grace", 15.5, -235), ("Frank", "Alice", 12.0, -230)],
+            [("Grace", "Heidi", 27.0, -180), ("Heidi", "Bob", 9.5, -175), ("Alice", "Eve", 33.0, -170)],
+            [("Bob", "Diana", 19.0, -120), ("Eve", "Grace", 14.0, -115), ("Charlie", "Heidi", 21.5, -110)],
+            [("Diana", "Alice", 11.0, -60), ("Frank", "Charlie", 16.5, -55), ("Heidi", "Eve", 8.5, -50)],
+        ]
+        for block_specs in mined_blocks:
+            txs = [
+                self._make_signed_tx(w[src], w[dst], amt, ts + offset)
+                for src, dst, amt, offset in block_specs
+            ]
+            self.chain.add_block(txs)
 
-        # Block #2: Charlie (ECDSA) -> Diana (15.0) and Diana (EdDSA) -> Alice (5.0)
-        b2_tx1 = self._make_signed_tx(charlie, diana, 15.0, ts - 60.0)
-        b2_tx2 = self._make_signed_tx(diana, alice, 5.0, ts - 55.0)
-        self.chain.add_block([b2_tx1, b2_tx2])
-
-        # Mempool: 2 ready-to-mine pending dual-scheme txs (nonces auto-incremented)
-        self.mempool.append(self._make_signed_tx(alice, charlie, 12.5, ts - 10.0))
-        self.mempool.append(self._make_signed_tx(bob, diana, 8.0, ts - 5.0))
+        # 6 pending mempool transactions (ready to inspect, Merkle-hash, or mine)
+        pending_specs = [
+            ("Alice", "Grace", 17.5, -25),
+            ("Bob", "Heidi", 13.0, -20),
+            ("Charlie", "Alice", 9.25, -15),
+            ("Diana", "Frank", 14.75, -12),
+            ("Eve", "Bob", 6.5, -8),
+            ("Grace", "Diana", 20.0, -4),
+        ]
+        for src, dst, amt, offset in pending_specs:
+            self.mempool.append(self._make_signed_tx(w[src], w[dst], amt, ts + offset))
 
     def suggested_nonce(self, sender_pub: bytes) -> int:
         """Return next expected nonce accounting for pending txs in the mempool."""
@@ -466,7 +480,7 @@ def _wallet_create_flow(session: SessionState, scheme_type: str) -> None:
 def _wallet_seed_demo(session: SessionState) -> None:
     created = session.seed_demo_wallets()
     if not created:
-        print(Style.warn("Demo wallets (Alice, Bob, Charlie, Diana) already exist."))
+        print(Style.warn("All 8 demo wallets (Alice..Heidi) already exist."))
         return
     print(Style.ok(f"[OK] Seeded {len(created)} demo wallet(s):"))
     for w in created:
@@ -540,7 +554,7 @@ def menu_wallets(session: SessionState) -> bool:
         items=[
             ("1", "Create ECDSA wallet (secp256k1)", lambda: _wallet_create_flow(session, "ECDSA")),
             ("2", "Create EdDSA wallet (Ed25519)", lambda: _wallet_create_flow(session, "EdDSA")),
-            ("3", "Quick-seed 4 demo wallets (Alice/Bob/Charlie/Diana)", lambda: _wallet_seed_demo(session)),
+            ("3", "Quick-seed 8 demo wallets (Alice..Heidi, ECDSA + EdDSA)", lambda: _wallet_seed_demo(session)),
             ("4", "List all wallets, nonces & balances", lambda: _wallet_list(session)),
             ("5", "Sign & verify a custom message (inspect Ed25519 clamping)", lambda: _wallet_sign_verify_message(session)),
         ],
