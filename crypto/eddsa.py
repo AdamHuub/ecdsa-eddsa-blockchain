@@ -1,10 +1,9 @@
-"""Ed25519 key expansion, clamping, and RFC 8032 signing/verification (Layers 3 & 4)."""
-
 import hashlib
 import secrets
 from typing import Tuple
 
 from .base import SignatureScheme
+
 from .ed25519_curve import (
     B,
     EXT_B,
@@ -20,14 +19,15 @@ from .ed25519_curve import (
     to_extended,
 )
 
+# Ed25519 key expansion, clamping, and RFC 8032 signing/verification (Layers 3 & 4)
+
 
 # ---------------------------------------------------------------------------
 # Layer 3: Key Expansion & Clamping (RFC 8032 Section 5.1.5)
 # ---------------------------------------------------------------------------
 
-
+# Expand a 32-byte Ed25519 seed into (clamped_scalar_a, nonce_prefix)
 def expand_private_key(seed: bytes) -> Tuple[int, bytes]:
-    """Expand a 32-byte Ed25519 seed into (clamped_scalar_a, nonce_prefix)."""
     if not isinstance(seed, (bytes, bytearray)) or len(seed) != 32:
         raise ValueError("Ed25519 private key seed must be exactly 32 bytes")
 
@@ -48,40 +48,52 @@ def expand_private_key(seed: bytes) -> Tuple[int, bytes]:
 
 
 class EdDSAScheme(SignatureScheme):
-    """EdDSA (Ed25519) signature scheme following RFC 8032."""
+    # EdDSA (Ed25519) signature scheme following RFC 8032.
 
     name: str = "EdDSA"
 
+    # Derive the 32-byte compressed public key from a 32-byte seed.
     def derive_public_key(self, private_key: bytes) -> bytes:
-        """Derive the 32-byte compressed public key from a 32-byte seed."""
         a, _ = expand_private_key(private_key)
         return encode_point(scalar_mult_base(a))
 
+    # Generate a random (seed, public_key) pair.
     def generate_keypair(self) -> Tuple[bytes, bytes]:
-        """Generate a random (seed, public_key) pair."""
         seed = secrets.token_bytes(32)
         pubkey = self.derive_public_key(seed)
         return seed, pubkey
 
+    ## Layer 4 Signing
+
+    #Sign message bytes deterministically using RFC 8032 Ed25519.
     def sign(self, private_key: bytes, message: bytes) -> bytes:
-        """Sign message bytes deterministically using RFC 8032 Ed25519."""
         if not isinstance(message, (bytes, bytearray)):
             raise TypeError("message must be bytes or bytearray")
         msg = bytes(message)
 
-        a, prefix = expand_private_key(private_key)
-        a_bytes = encode_point(scalar_mult_base(a))
+        # Generating the private key and the private prefix from the seed
+        seed = private_key
+        a, prefix = expand_private_key(seed)
 
+        # Derive the public key from the private key
+        A = encode_point(scalar_mult_base(a))
+
+        #The nonce r using the prefix 
         r = int.from_bytes(hashlib.sha512(prefix + msg).digest(), "little") % L
-        r_bytes = encode_point(scalar_mult_base(r))
 
-        k = int.from_bytes(hashlib.sha512(r_bytes + a_bytes + msg).digest(), "little") % L
-        s = (r + k * a) % L
+        # Deriving the comitement R
+        R = encode_point(scalar_mult_base(r))
 
-        return r_bytes + s.to_bytes(32, "little")
+        # Last part Calculate the S and the challenge k
+        k = int.from_bytes(hashlib.sha512(R + A + msg).digest(), "little") % L
+        S = (r + k * a) % L
 
+        return R + S.to_bytes(32, "little")
+
+    ## Layer 4 Verification
+
+    #Verify an RFC 8032 Ed25519 signature.
     def verify(self, public_key: bytes, message: bytes, signature: bytes) -> bool:
-        """Verify an RFC 8032 Ed25519 signature."""
         if (
             not isinstance(public_key, (bytes, bytearray))
             or len(public_key) != 32
@@ -93,24 +105,25 @@ class EdDSAScheme(SignatureScheme):
 
         pub = bytes(public_key)
         msg = bytes(message)
-        r_bytes = bytes(signature[:32])
-        s_bytes = bytes(signature[32:])
+        R = bytes(signature[:32])
+        S = bytes(signature[32:])
 
-        s = int.from_bytes(s_bytes, "little")
+        # Check that the signature is valid
+        s = int.from_bytes(S, "little")
         if s >= L:
             return False
 
-        a_point = decode_point(pub)
-        r_point = decode_point(r_bytes)
-        if a_point is None or r_point is None:
+        # Decompressing to points
+        A_point = decode_point(pub)
+        R_point = decode_point(R)
+
+        # If either point is invalid, the signature is invalid
+        if A_point is None or R_point is None:
             return False
+        # Compute the challenge k and verify the signature equation
+        k = int.from_bytes(hashlib.sha512(R + pub + msg).digest(), "little") % L
 
-        k = int.from_bytes(hashlib.sha512(r_bytes + pub + msg).digest(), "little") % L
-
-        # Old verification (two separate scalar multiplications):
-        # return scalar_mult(s, B) == point_add(r_point, scalar_mult(k, a_point))
-
-        # New verification using Shamir's trick (single pass for S*B + k*(-A) == R):
-        neg_a = (-a_point[0] % P, a_point[1])
+        # return scalar_mult(s, B) == point_add(R_point, scalar_mult(k, A_point))
+        neg_a = (-A_point[0] % P, A_point[1])
         lhs_ext = shamir_double_scalar_mult(s, EXT_B, k, to_extended(neg_a))
-        return ext_point_equal(lhs_ext, to_extended(r_point))
+        return ext_point_equal(lhs_ext, to_extended(R_point))
