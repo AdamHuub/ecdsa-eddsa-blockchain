@@ -31,12 +31,15 @@ def expand_private_key(seed: bytes) -> Tuple[int, bytes]:
     if not isinstance(seed, (bytes, bytearray)) or len(seed) != 32:
         raise ValueError("Ed25519 private key seed must be exactly 32 bytes")
 
+    # Hash the 32-byte seed with SHA-512
     h = bytearray(hashlib.sha512(seed).digest())
 
+    # Clamping (RFC 8032): clear bottom 3 bits (multiple of 8), clear bit 255, set bit 254
     h[0] &= 248
     h[31] &= 127
     h[31] |= 64
 
+    # First 32 bytes = clamped scalar a, last 32 bytes = nonce prefix
     a = int.from_bytes(h[:32], "little")
     prefix = bytes(h[32:])
     return a, prefix
@@ -123,6 +126,7 @@ class EdDSAScheme(SignatureScheme):
         # Compute the challenge k and verify the signature equation
         k = int.from_bytes(hashlib.sha512(R + pub + msg).digest(), "little") % L
 
+        # Rewrite s*B = R + k*A as s*B + k*(-A) = R and check with Shamir + projective equal (no mod_inv)
         # return scalar_mult(s, B) == point_add(R_point, scalar_mult(k, A_point))
         neg_a = (-A_point[0] % P, A_point[1])
         lhs_ext = shamir_double_scalar_mult(s, EXT_B, k, to_extended(neg_a))

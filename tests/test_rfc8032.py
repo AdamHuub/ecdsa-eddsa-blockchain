@@ -1,4 +1,4 @@
-"""Plain Python tests and speed benchmark for Ed25519 (Projective + Base Table + Shamir)."""
+# Plain Python tests and speed benchmark for Ed25519
 
 import secrets
 import sys
@@ -31,6 +31,7 @@ except ImportError:
     HAS_CRYPTOGRAPHY = False
 
 
+# Check layer 1 & 2 curve math, group law, and point encoding/decoding
 def test_layers_1_and_2() -> None:
     assert curve.is_on_curve(curve.IDENTITY)
     assert curve.is_on_curve(curve.B)
@@ -63,6 +64,7 @@ def test_layers_1_and_2() -> None:
     print("[PASS] Layers 1 & 2: Curve constants, group law, encoding/decoding")
 
 
+# Check layer 3 SHA-512 key expansion and RFC 8032 clamping bits
 def test_layer_3_key_expansion() -> None:
     for _ in range(10):
         seed = secrets.token_bytes(32)
@@ -82,6 +84,7 @@ def test_layer_3_key_expansion() -> None:
     print("[PASS] Layer 3: Key expansion & RFC 8032 clamping")
 
 
+# Check layer 4 keygen, sign/verify roundtrip, and deterministic signing
 def test_layer_4_roundtrip_and_determinism() -> None:
     scheme = EdDSAScheme()
     assert isinstance(scheme, SignatureScheme)
@@ -101,6 +104,7 @@ def test_layer_4_roundtrip_and_determinism() -> None:
     print("[PASS] Layer 4: Keygen, sign, verify roundtrip & deterministic signing")
 
 
+# Check tampered messages/sigs, wrong keys, S >= L, and bad point encodings are rejected
 def test_layer_4_negative_cases() -> None:
     scheme = EdDSAScheme()
     priv, pub = scheme.generate_keypair()
@@ -154,6 +158,7 @@ def test_layer_4_negative_cases() -> None:
     print("[PASS] Layer 4: All negative & malleability checks rejected")
 
 
+# Check against official RFC 8032 section 7.1 test vectors (TEST 1, 2, 3)
 def test_rfc8032_vectors() -> None:
     scheme = EdDSAScheme()
     vectors = [
@@ -195,6 +200,7 @@ def test_rfc8032_vectors() -> None:
     print("[PASS] RFC 8032 Section 7.1 official test vectors (TEST 1, TEST 2, TEST 3)")
 
 
+# Cross-check signatures against PyNaCl and cryptography if installed
 def test_cross_verify_reference_libs() -> None:
     scheme = EdDSAScheme()
     seed, pub = scheme.generate_keypair()
@@ -223,6 +229,7 @@ def test_cross_verify_reference_libs() -> None:
         print("[SKIP] cryptography not installed")
 
 
+# Run fn a bunch of times and return average time in ms
 def _measure_ms(fn, iterations: int) -> float:
     t0 = time.perf_counter()
     for _ in range(iterations):
@@ -230,6 +237,7 @@ def _measure_ms(fn, iterations: int) -> float:
     return ((time.perf_counter() - t0) / iterations) * 1000.0
 
 
+# Compare our Python Ed25519 speed against PyNaCl and OpenSSL
 def benchmark_speed() -> None:
     scheme = EdDSAScheme()
     msg = b"ARMO M1 SSI Ed25519 speed comparison benchmark"
