@@ -1,6 +1,11 @@
 
-from block import Block
-from merkle import MerkleTree
+# Support both package import (from repo root) and direct script import (inside blockchain/)
+try:
+    from .block import Block
+    from .merkle import MerkleTree
+except ImportError:
+    from block import Block
+    from merkle import MerkleTree
 
 
 class Blockchain:

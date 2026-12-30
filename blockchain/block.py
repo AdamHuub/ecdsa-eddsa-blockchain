@@ -3,7 +3,11 @@ import hashlib
 import json
 import time
 
-from merkle import MerkleTree
+# Support both package import (from repo root) and direct script import (inside blockchain/)
+try:
+    from .merkle import MerkleTree
+except ImportError:
+    from merkle import MerkleTree
 
 
 class Block:
